@@ -1,0 +1,23 @@
+# Python cache/artifacts
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.egg-info/
+# Virtual environments
+.env
+.venv
+env/
+venv/
+# Editor
+.vscode/
+# Generated data/weights
+outdir/
+a-large-scale-12-lead-electrocardiogram-database-for-arrhythmia-study-1.0.0/a-large-scale-12-lead-electrocardiogram-database-for-arrhythmia-study-1.0.0/processed/
+*.npy
+*.npz
+*.pt
+*.pth
+
+# Ignore full raw dataset
+/a-large-scale-12-lead-electrocardiogram-database-for-arrhythmia-study-1.0.0/
