@@ -21,3 +21,10 @@ a-large-scale-12-lead-electrocardiogram-database-for-arrhythmia-study-1.0.0/a-la
 
 # Ignore full raw dataset
 /a-large-scale-12-lead-electrocardiogram-database-for-arrhythmia-study-1.0.0/
+
+# Allow LFS-tracked subset artifacts
+!outdir2/*.npy
+!outdir2/*.npz
+!outdir2/*.pt
+!outdir2/*.pth
+
