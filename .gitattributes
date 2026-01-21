@@ -1,0 +1,5 @@
+# LFS for outdir2 artifacts
+outdir2/*.npy filter=lfs diff=lfs merge=lfs -text
+outdir2/*.npz filter=lfs diff=lfs merge=lfs -text
+outdir2/*.pt  filter=lfs diff=lfs merge=lfs -text
+outdir2/*.pth filter=lfs diff=lfs merge=lfs -text

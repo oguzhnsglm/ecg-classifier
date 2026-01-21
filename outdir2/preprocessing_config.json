@@ -1,0 +1,17 @@
+{
+  "target_seconds": 10,
+  "target_fs": 500,
+  "crop_mode": "start",
+  "bandpass": [
+    0.5,
+    40.0
+  ],
+  "notch": 50.0,
+  "normalization": "zscore",
+  "drop_unknown": false,
+  "max_records": null,
+  "resample": true,
+  "memmap_chunk": 256,
+  "out_dir": "D:/ecg_processed_sample",
+  "target_len": 5000
+}
