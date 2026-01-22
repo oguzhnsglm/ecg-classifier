@@ -1,3 +1,6 @@
+import warnings
+warnings.filterwarnings("ignore", category=RuntimeWarning)
+
 import numpy as np
 
 X = np.load("X.npy", mmap_mode="r")
