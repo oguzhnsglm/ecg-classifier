@@ -1,0 +1,5 @@
+run_tag,lr,epochs,patience,best_f1
+outdir3_base,0.0005,30,8,0.768098
+outdir3_try1,0.0005,35,10,0.741017
+outdir3_try2,0.0006,40,10,0.782250
+lr5e-04,0.0005,50,10,0.785290

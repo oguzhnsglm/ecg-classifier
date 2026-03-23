@@ -18,6 +18,11 @@ WEIGHT_DECAY = float(os.getenv("ECG_WEIGHT_DECAY", "1e-2"))
 LABEL_SMOOTHING = float(os.getenv("ECG_LABEL_SMOOTHING", "0.05"))
 USE_SAMPLER = os.getenv("ECG_USE_SAMPLER", "1") != "0"
 RUN_TAG = os.getenv("ECG_RUN")
+SCHEDULER = os.getenv("ECG_SCHED", "cosine")  # cosine | plateau | none
+WARMUP_EPOCHS = int(os.getenv("ECG_WARMUP_EPOCHS", "3"))
+BASE_CHANNELS = int(os.getenv("ECG_BASE_CHANNELS", "48"))
+LOSS_TYPE = os.getenv("ECG_LOSS", "ce")  # ce | focal
+FOCAL_GAMMA = float(os.getenv("ECG_FOCAL_GAMMA", "2.0"))
 
 
 def set_seed(seed: int) -> None:
@@ -127,27 +132,31 @@ class ResBlock1D(nn.Module):
 class ECGResNet(nn.Module):
     def __init__(self, num_classes=3):
         super().__init__()
+        c1 = BASE_CHANNELS
+        c2 = BASE_CHANNELS * 2
+        c3 = BASE_CHANNELS * 4
+        c4 = BASE_CHANNELS * 8
         self.stem = nn.Sequential(
-            nn.Conv1d(12, 32, kernel_size=7, stride=2, padding=3),
-            nn.BatchNorm1d(32),
+            nn.Conv1d(12, c1, kernel_size=7, stride=2, padding=3),
+            nn.BatchNorm1d(c1),
             nn.ReLU(inplace=True),
             nn.MaxPool1d(kernel_size=2, stride=2),
         )
         self.layer1 = nn.Sequential(
-            ResBlock1D(32, 64, stride=2),
-            ResBlock1D(64, 64, stride=1),
+            ResBlock1D(c1, c2, stride=2),
+            ResBlock1D(c2, c2, stride=1),
         )
         self.layer2 = nn.Sequential(
-            ResBlock1D(64, 128, stride=2),
-            ResBlock1D(128, 128, stride=1),
+            ResBlock1D(c2, c3, stride=2),
+            ResBlock1D(c3, c3, stride=1),
         )
         self.layer3 = nn.Sequential(
-            ResBlock1D(128, 256, stride=2),
-            ResBlock1D(256, 256, stride=1),
+            ResBlock1D(c3, c4, stride=2),
+            ResBlock1D(c4, c4, stride=1),
         )
         self.pool = nn.AdaptiveAvgPool1d(1)
         self.dropout = nn.Dropout(0.4)
-        self.fc = nn.Linear(256, num_classes)
+        self.fc = nn.Linear(c4, num_classes)
 
     def forward(self, x):
         x = self.stem(x)
@@ -157,6 +166,24 @@ class ECGResNet(nn.Module):
         x = self.pool(x).squeeze(-1)
         x = self.dropout(x)
         return self.fc(x)
+
+
+class FocalLoss(nn.Module):
+    def __init__(self, gamma=2.0, weight=None):
+        super().__init__()
+        self.gamma = gamma
+        self.weight = weight
+
+    def forward(self, logits, target):
+        logp = torch.nn.functional.log_softmax(logits, dim=1)
+        p = torch.exp(logp)
+        logp_true = logp.gather(1, target.unsqueeze(1)).squeeze(1)
+        p_true = p.gather(1, target.unsqueeze(1)).squeeze(1)
+        loss = -((1.0 - p_true) ** self.gamma) * logp_true
+        if self.weight is not None:
+            w = self.weight.gather(0, target)
+            loss = loss * w
+        return loss.mean()
 
 
 def run_epoch(model, loader, criterion, device, train: bool, optimizer=None):
@@ -228,9 +255,21 @@ if __name__ == "__main__":
     )
 
     model = ECGResNet(num_classes=3).to(device)
-    criterion = nn.CrossEntropyLoss(label_smoothing=LABEL_SMOOTHING)
+    class_weights = class_counts.sum() / np.maximum(class_counts, 1)
+    class_weights = torch.as_tensor(class_weights, dtype=torch.float32, device=device)
+    if LOSS_TYPE == "focal":
+        criterion = FocalLoss(gamma=FOCAL_GAMMA, weight=class_weights)
+    else:
+        criterion = nn.CrossEntropyLoss(label_smoothing=LABEL_SMOOTHING, weight=class_weights)
     optimizer = optim.AdamW(model.parameters(), lr=LR, weight_decay=WEIGHT_DECAY)
-    scheduler = optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode="max", factor=0.5, patience=2, verbose=False)
+    scheduler = None
+    if SCHEDULER == "cosine":
+        t_max = max(EPOCHS - WARMUP_EPOCHS, 1)
+        scheduler = optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=t_max)
+    elif SCHEDULER == "plateau":
+        scheduler = optim.lr_scheduler.ReduceLROnPlateau(
+            optimizer, mode="max", factor=0.5, patience=2, verbose=False
+        )
 
     best_f1 = -1.0
     bad_epochs = 0
@@ -243,7 +282,16 @@ if __name__ == "__main__":
             model, train_loader, criterion, device, train=True, optimizer=optimizer
         )
         va_loss, va_acc, va_f1 = run_epoch(model, val_loader, criterion, device, train=False)
-        scheduler.step(va_f1)
+        if SCHEDULER == "cosine" and epoch <= WARMUP_EPOCHS:
+            # Linear warmup
+            warmup_lr = LR * epoch / max(WARMUP_EPOCHS, 1)
+            for param_group in optimizer.param_groups:
+                param_group["lr"] = warmup_lr
+        elif scheduler is not None:
+            if SCHEDULER == "plateau":
+                scheduler.step(va_f1)
+            else:
+                scheduler.step()
 
         if va_f1 > best_f1:
             best_f1 = va_f1
